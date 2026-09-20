@@ -1,8 +1,5 @@
-## Dependency Changes
-- Updated [zAPI to 2.0.6](https://github.com/yL3oft/zAPI/releases/tag/2.0.6)
-
 ## General Changes
-- Added support for 26.3
+- Removed old database migration problem on startup
 
 
-**Full Changelog**: https://github.com/yL3oft/zHomes/compare/3.0.5...3.0.6
+**Full Changelog**: https://github.com/yL3oft/zHomes/compare/3.0.6...3.0.7
