@@ -15,7 +15,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v3
+        uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -43,15 +43,6 @@ jobs:
           JAR_FILE=$(mvn help:evaluate -Dexpression=project.build.finalName -q -DforceStdout).jar
           echo "jar=$JAR_FILE" >> $GITHUB_OUTPUT
 
-      - name: Read changelog
-        id: changelog
-        run: |
-          content=$(cat ./changelog.md)
-          # Save to step output
-          echo "content<<EOF" >> $GITHUB_OUTPUT
-          echo "$content" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
-
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -62,42 +53,54 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Release
-        uses: HSGamer/action-mcreleaser@main
+      - name: Publish to Modrinth
+        uses: Kira-NT/mc-publish@v3.3
         with:
+          modrinth-id: veAp6a0M
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          name: zHomes ${{ steps.get_version.outputs.version }}
+          version: ${{ steps.get_version.outputs.version }}
+          version-type: release
+          changelog-file: changelog.md
           files: target/${{ steps.get_jar.outputs.jar }}
+          loaders: |
+            paper
+            purpur
+            folia
+          game-versions: ">=1.19"
+          dependencies: |
+            HQyibRsN(optional)
+            O4o4mKaq(optional)
+            lKEzGugV(optional)
+            DKY9btbd(optional)
+            nfGCP9fk(embedded)
+
+      - name: Publish to Hangar
         env:
-          NAME: zHomes ${{ steps.get_version.outputs.version }}
+          HANGAR_TOKEN: ${{ secrets.HANGAR_TOKEN }}
           VERSION: ${{ steps.get_version.outputs.version }}
-          DESCRIPTION: ${{ steps.changelog.outputs.content }}
-          GAME_VERSIONS: "1.19..latest"
+          JAR_PATH: target/${{ steps.get_jar.outputs.jar }}
+        run: |
+          # 1. Autentica na API do Hangar para pegar o JWT temporário
+          JWT=$(curl -s -X POST "https://papermc.io" | jq -r '.token')
+          
+          # 2. Lê o changelog e monta o JSON da versão
+          CHANGELOG=$(cat ./changelog.md)
+          PAYLOAD=$(jq -n \
+            --arg version "$VERSION" \
+            --arg description "$CHANGELOG" \
+            '{
+              version: $version,
+              channel: "Release",
+              description: $description,
+              files: [{ platforms: ["PAPER"] }],
+              platformDependencies: {
+                PAPER: ["1.19.x", "1.20.x", "1.21.x"]
+              }
+            }')
 
-          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
-          MODRINTH_PROJECT: veAp6a0M
-          MODRINTH_LOADERS: "paper purpur folia"
-          MODRINTH_DEPENDENCIES: |
-            [{
-              "project_id": "HQyibRsN",
-              "dependency_type": "optional"
-            },
-            {
-              "project_id": "O4o4mKaq",
-              "dependency_type": "optional"
-            },
-            {
-              "project_id": "lKEzGugV",
-              "dependency_type": "optional"
-            },
-            {
-              "project_id": "DKY9btbd",
-              "dependency_type": "optional"
-            },
-            {
-              "project_id": "nfGCP9fk",
-              "dependency_type": "embedded"
-            }]
-
-          HANGAR_KEY: ${{ secrets.HANGAR_TOKEN }}
-          HANGAR_CHANNEL: Release
-          HANGAR_PROJECT: zhomes
-          HANGAR_PLATFORM: paper
+          # 3. Faz o upload do JAR e dos metadados
+          curl -f -X POST "https://papermc.io" \
+            -H "Authorization: HangarAuth $JWT" \
+            -F "versionUpload=$PAYLOAD;type=application/json" \
+            -F "files=@$JAR_PATH"
